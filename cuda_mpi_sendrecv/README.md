@@ -1,28 +1,34 @@
-## Requirement ##
-* CUDA-Aware MPI
+# CUDA-aware MPI point-to-point communication
 
-## Check OpenMPI version ##
-```bash
-$ ompi_info --parsable --all | grep mpi_built_with_cuda_support:value
-```
-It should return `true`
+## What this example does
 
-## Check OpenMPI, infiniband and CUDA for multi-node ##
-```bash
-$ ompi_info --all | grep btl_openib_have_cuda_gdr
-$ ompi_info --all | grep btl_openib_have_driver_gdr
-```
-It should return `true`
+Performance comparison: `slow` stages buffers through host memory; `fast` passes device buffers directly to `MPI_Sendrecv`. Both exchange the same rank-tagged data around a ring.
 
-## Run ##
-```bash
-$ mpirun -n 2 --allow-run-as-root ./cuda_mpi_sendrecv
-OR:
-$ mpirun -n 2 --mca btl_openib_want_cuda_gdr 1 ./cuda_mpi_sendrecv
+The implementations are separate `slow` and `fast` subroutines; these names do not guarantee which runs faster.
+
+## Requirements
+
+NVIDIA HPC SDK, CMake 3.24+, and an NVIDIA GPU. Use the SDK's CUDA-aware MPI.
+
+## Build
+
+Run all commands from the repository root with the SDK tools in PATH:
+
+```sh
+cmake --preset nvhpc
+cmake --build --preset nvhpc --target cuda_mpi_sendrecv
 ```
 
-## Reference ##
-* [An Introduction to CUDA-Aware MPI](https://developer.nvidia.com/blog/introduction-cuda-aware-mpi)
-* [Benchmarking CUDA-Aware MPI](https://developer.nvidia.com/blog/benchmarking-cuda-aware-mpi)
-* [Building CUDA-aware Open MPI](https://www.open-mpi.org/faq/?category=buildcuda)
-* [Running CUDA-aware Open MPI](https://www.open-mpi.org/faq/?category=runcuda)
+## Use
+
+```sh
+mpirun -np 2 ./build/bin/cuda_mpi_sendrecv 262144 30
+```
+
+Optional arguments are `[elements] [repeats]`, defaulting to `262144 30`. Results use `host_staging_seconds` and `device_buffers_seconds`, their time ratio, and `PASSED` after validation.
+
+GPU selection respects `CUDA_VISIBLE_DEVICES`, including reordered lists and UUID masks. Each rank selects `local_rank % visible_device_count` in its own visible list; GPU UUIDs identify ranks sharing a device, so separate per-rank masks are supported.
+
+Multiple MPI ranks may share one GPU.
+
+Single-rank or shared-GPU runs validate correctness only and suppress timings. For a performance comparison, use multiple ranks on distinct GPUs. Run `ctest --preset nvhpc -R '^cuda_mpi_sendrecv$' -V` for the default one-rank check. If CPU slots are insufficient on a local test machine, add `--map-by :OVERSUBSCRIBE` to `mpirun`; this only changes CPU slot allocation.

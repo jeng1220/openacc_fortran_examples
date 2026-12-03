@@ -1,71 +1,69 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC benchmarks.
 program main
+    use iso_fortran_env, only: real64
+    use benchmark, only: setup, report, wall_time
     implicit none
-    integer :: n
-    real, allocatable :: a(:, :, :, :)
-    integer :: i, j, k, l
-    real start, finish
-
-    n = 100
-    allocate(a(n, n, n, n))
-    !$acc enter data create(a(n, n, n, n))
-
-    call cpu_time(start)
-    !$acc parallel present(a)
-    a = 0.0
-    !$acc end parallel
-    call cpu_time(finish)
-    print '("parallel setting 0 time = ",f6.3," seconds.")', (finish - start) 
-
-    call cpu_time(start)   
-    !$acc parallel present(a)
-    a(:,:,:,:) = 0.0
-    !$acc end parallel
-    call cpu_time(finish)
-    print '("parallel setting 1 time = ",f6.3," seconds.")', (finish - start) 
-
-    call cpu_time(start)   
-    !$acc parallel present(a)
-    a(1:n,1:n,1:n,1:n) = 0.0
-    !$acc end parallel
-    call cpu_time(finish)
-    print '("parallel setting 2 time = ",f6.3," seconds.")', (finish - start) 
-
-    call cpu_time(start)    
-    !$acc parallel loop present(a) collapse(4)
-    do l = 1, n 
-    do k = 1, n 
-    do j = 1, n 
-    do i = 1, n 
-        a(i,j,k,l) = 0.0
+    integer :: n, repeats, variant, trial
+    real(real64) :: started, elapsed(2), samples(2, 3)
+    integer :: width
+    integer, allocatable :: values(:, :, :, :)
+    call setup(n, repeats)
+    width = max(2, int(real(n)**0.25))
+    allocate (values(width, width, width, width))
+    !$acc enter data create(values)
+    do trial = 0, 3
+        do variant = 1, 2
+            !$acc kernels present(values) async(1)
+            values = 0
+            !$acc end kernels
+            !$acc wait(1)
+            started = wall_time()
+            if (variant == 1) then
+                call slow(values, repeats)
+            else
+                call fast(values, repeats)
+            end if
+            !$acc wait(1)
+            elapsed(variant) = wall_time() - started
+            if (trial > 0) samples(variant, trial) = elapsed(variant)
+            !$acc update self(values)
+            if (any(values /= repeats)) error stop 'Incorrect array initialization'
+        end do
     end do
-    end do
-    end do
-    end do
-    call cpu_time(finish)
-    print '("parallel setting 3 time = ",f6.3," seconds.")', (finish - start) 
+    elapsed = minval(samples, dim=2)
+    !$acc exit data delete(values)
+    deallocate (values)
+    call report([character(32) :: 'array_kernels', 'collapsed_loops'], elapsed)
+contains
+    subroutine slow(values, repeats)
+        integer, intent(in) :: repeats
+        integer, intent(inout) :: values(:, :, :, :)
+        integer :: step
+        do step = 1, repeats
+            !$acc kernels present(values) async(1)
+            values = step
+            !$acc end kernels
+        end do
+        !$acc wait(1)
+    end subroutine
 
-    call cpu_time(start)   
-    !$acc kernels present(a)
-    a = 0.0
-    !$acc end kernels
-    call cpu_time(finish)
-    print '("kernel setting 0 time = ",f6.3," seconds.")', (finish - start) 
-
-    call cpu_time(start)    
-    !$acc kernels present(a)
-    a(:,:,:,:) = 0.0
-    !$acc end kernels
-    call cpu_time(finish)
-    print '("kernel setting 1 time = ",f6.3," seconds.")', (finish - start) 
-
-    call cpu_time(start)     
-    !$acc kernels present(a)
-    a(1:n,1:n,1:n,1:n) = 0.0
-    !$acc end kernels    
-    call cpu_time(finish)
-    print '("kernel setting 2 time = ",f6.3," seconds.")', (finish - start) 
-
-    !$acc exit data delete(a)
-    deallocate(a)
-end program main
-
+    subroutine fast(values, repeats)
+        integer, intent(in) :: repeats
+        integer, intent(inout) :: values(:, :, :, :)
+        integer :: i, j, k, l, step, width
+        width = size(values, 1)
+        do step = 1, repeats
+            !$acc parallel loop collapse(4) present(values) async(1)
+            do l = 1, width
+                do k = 1, width
+                    do j = 1, width
+                        do i = 1, width
+                            values(i, j, k, l) = step
+                        end do
+                    end do
+                end do
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine
+end program

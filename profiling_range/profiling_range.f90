@@ -1,27 +1,38 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
-    use cudafor
+    use cudafor, only: cudaProfilerStart, cudaProfilerStop
+    use openacc, only: acc_init, acc_device_nvidia
     implicit none
+    integer, parameter :: kSize = 262144, kSteps = 30
+    integer, parameter :: kFirstCapturedStep = 10, kLastCapturedStep = 20
+    integer :: i, step
+    integer, allocatable :: values(:)
 
-    integer i, k, n
-    real, allocatable :: buf(:)
+    call acc_init(acc_device_nvidia)
+    allocate (values(kSize))
+    !$acc enter data create(values)
+    !$acc parallel loop present(values) async(1)
+    do i = 1, kSize
+        values(i) = 0
+    end do
 
-    n = 1000000
-    allocate(buf(n))
-
-    do k = 1, 100
-        if (k .eq. 10) then
+    do step = 1, kSteps
+        if (step == kFirstCapturedStep) then
+            !$acc wait(1)
             call cudaProfilerStart()
         end if
-
-        !$acc parallel loop copy(buf)
-        do i=1, n
-            buf(i) = buf(i) + 1
+        !$acc parallel loop present(values) async(1)
+        do i = 1, kSize
+            values(i) = values(i) + 1
         end do
-
-        if (k .eq. 20) then
+        if (step == kLastCapturedStep) then
+            !$acc wait(1)
             call cudaProfilerStop()
         end if
     end do
-
-    deallocate(buf)
-end program main
+    !$acc wait(1)
+    !$acc exit data copyout(values)
+    if (any(values /= kSteps)) error stop 'Incorrect profiling result'
+    deallocate (values)
+    print '(a)', 'PASSED'
+end program

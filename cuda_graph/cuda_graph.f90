@@ -1,58 +1,78 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC benchmarks.
 program main
-  use cudafor
-  use openacc
-  implicit none
-
-  integer :: i, n, istat
-  integer(kind=cuda_stream_kind) :: my_stream
-  integer, allocatable :: a(:)
-  type(cudaGraph) :: graph
-  type(cudaGraphExec) :: graph_exec
-  type(cudaGraphNode) :: error_node
-  character(c_char) :: buffer
-  integer(c_size_t) :: buffer_len
-  real :: start, finish
-
-  n = 1024
-  allocate(a(n))
-  !$acc enter data create(a(n))
-
-  ! Normal version:
-  call cpu_time(start)
-  do n = 1,1000
-    !$acc parallel loop present(a(n)) async(1) 
-    do i = 1, 1024
-      a(i) = a(i) + 1
+    use iso_fortran_env, only: real64
+    use benchmark, only: setup, report, wall_time
+    use openacc, only: acc_graph_t, accx_async_begin_capture, accx_async_end_capture, &
+                       accx_graph_launch, accx_graph_delete
+    implicit none
+    integer :: n, repeats, i, step, mode, trial
+    integer, allocatable :: values(:)
+    type(acc_graph_t) :: graph
+    real(real64) :: started, elapsed(2), setup_seconds, samples(2, 3)
+    call setup(n, repeats)
+    allocate (values(n))
+    !$acc enter data create(values)
+    call reset_values()
+    started = wall_time()
+    call accx_async_begin_capture(1)
+    do step = 1, repeats
+        call enqueue()
     end do
-  end do
-  !$acc wait(1)
-  call cpu_time(finish)
-  print '("Normal Kernel Launch time = ",f6.3," seconds.")', (finish - start) 
-
-
-  ! CUDA Graph version:
-  ! Capture only, NO kerenl execution
-  istat = cudaStreamCreateWithFlags(my_stream, cudaStreamNonBlocking)
-  call acc_set_cuda_stream(1, my_stream)
-
-  istat = cudaStreamBeginCapture(my_stream, cudaStreamCaptureModeGlobal)
-  do n = 1,1000
-    !$acc parallel loop present(a(n)) async(1) 
-    do i = 1, 1024
-      a(i) = a(i) + 1
+    call accx_async_end_capture(1, graph)
+    setup_seconds = wall_time() - started
+    call accx_graph_launch(graph, 1)
+    !$acc wait(1)
+    do trial = 0, 3
+        do mode = 1, 2
+            call reset_values()
+            started = wall_time()
+            if (mode == 1) then
+                call slow()
+            else
+                call fast()
+            end if
+            !$acc wait(1)
+            elapsed(mode) = wall_time() - started
+            if (trial > 0) samples(mode, trial) = elapsed(mode)
+            !$acc update self(values)
+            if (any(values /= 10*repeats)) error stop 'Incorrect CUDA graph result'
+        end do
     end do
-  end do
-  istat = cudaStreamEndCapture(my_stream, graph)
+    elapsed = minval(samples, dim=2)
+    print '(a,es14.6)', 'graph_setup_seconds = ', setup_seconds
+    call report([character(32) :: 'kernel_submission', 'graph_replay'], elapsed)
+    call accx_graph_delete(graph)
+    !$acc exit data delete(values)
+    deallocate (values)
+contains
+    subroutine slow()
+        integer :: replay, iteration
+        do replay = 1, 10
+            do iteration = 1, repeats
+                call enqueue()
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine
 
-  ! Execute CUDA Graph
-  buffer_len = 0
-  istat = cudaGraphInstantiate(graph_exec, graph, error_node, buffer, buffer_len)
-  call cpu_time(start)
-  istat = cudaGraphLaunch(graph_exec, my_stream)
-  istat = cudaStreamSynchronize(my_stream)
-  call cpu_time(finish)
-  print '("CUDA Graph time = ",f6.3," seconds.")', (finish - start)
+    subroutine fast()
+        integer :: replay
+        do replay = 1, 10
+            call accx_graph_launch(graph, 1)
+        end do
+        !$acc wait(1)
+    end subroutine
 
-  !$acc exit data delete(a)
-  deallocate(a)
+    subroutine enqueue()
+        !$acc parallel loop present(values) async(1)
+        do i = 1, n
+            values(i) = values(i) + 1
+        end do
+    end subroutine
+    subroutine reset_values()
+        !$acc kernels present(values) async(1)
+        values = 0
+        !$acc end kernels
+        !$acc wait(1)
+    end subroutine
 end program
