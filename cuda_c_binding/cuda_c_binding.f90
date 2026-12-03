@@ -1,33 +1,37 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
-  use iso_c_binding
-  implicit none
+    use iso_c_binding, only: c_int, c_intptr_t, c_ptr, c_loc
+    use openacc, only: acc_init, acc_device_nvidia, acc_get_cuda_stream
+    implicit none
+    interface
+        integer(c_int) function increment_device(values, n, stream) bind(C)
+            import c_int, c_intptr_t, c_ptr
+            type(c_ptr), value :: values
+            integer(c_int), value :: n
+            integer(c_intptr_t), value :: stream
+        end function
+    end interface
+    integer(c_int), parameter :: kSize = 1024
+    integer(c_int), allocatable, target :: values(:)
+    integer(c_int) :: i, status
 
-  interface c_interface
-    subroutine my_c_func(buf, w, h) bind(C, name="my_c_func")
-      use iso_c_binding
-      implicit none
+    call acc_init(acc_device_nvidia)
+    allocate (values(kSize))
+    !$acc enter data create(values)
+    !$acc parallel loop present(values) async(1)
+    do i = 1, kSize
+        values(i) = i
+    end do
 
-      integer(c_int), intent(out), dimension(*) :: buf
-      integer(c_int), intent(out) :: w, h
-    end subroutine my_c_func
-  end interface c_interface
-
-  integer(c_int), allocatable :: buf(:, :)
-  integer(c_int) :: x, y, w, h
-
-  w = 5
-  h = 3
-  allocate(buf(w, h))
-
-  do y = 1, h
-  do x = 1, w
-    buf(x, y) = (y - 1) * (2 * w) + (x - 1)
-  end do
-  end do
-
-  print *, 'print from fortran:\n', buf
-  call my_c_func(buf, w, h)
-  print *, 'after CUDA C function, print from fortran:\n', buf
-
-  deallocate(buf)
-end program main
+    !$acc host_data use_device(values)
+    status = increment_device(c_loc(values), kSize, acc_get_cuda_stream(1))
+    !$acc end host_data
+    if (status /= 0) error stop 'Shared library kernel launch failed'
+    !$acc wait(1)
+    !$acc exit data copyout(values)
+    do i = 1, kSize
+        if (values(i) /= i + 1) error stop 'Incorrect shared library result'
+    end do
+    deallocate (values)
+    print '(a)', 'PASSED'
+end program

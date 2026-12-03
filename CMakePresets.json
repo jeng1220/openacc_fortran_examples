@@ -1,0 +1,40 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 24,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "nvhpc",
+            "displayName": "NVIDIA HPC SDK (Release)",
+            "generator": "Unix Makefiles",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_Fortran_COMPILER": "nvfortran",
+                "CMAKE_CXX_COMPILER": "nvc++",
+                "CMAKE_CUDA_COMPILER": "nvcc",
+                "CMAKE_CUDA_ARCHITECTURES": "native",
+                "BUILD_TESTING": true
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "nvhpc",
+            "configurePreset": "nvhpc",
+            "jobs": 4
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "nvhpc",
+            "configurePreset": "nvhpc",
+            "output": {
+                "outputOnFailure": true
+            }
+        }
+    ]
+}

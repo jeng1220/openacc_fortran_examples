@@ -1,31 +1,29 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
+    use openacc, only: acc_init, acc_set_device_num, acc_device_nvidia
     implicit none
-    integer i, j, n, m
-    integer, allocatable, dimension(:) :: task
-    integer, allocatable, dimension(:) :: data
-
-    n = 10
-    allocate(task(n))
-    do i=1, n
-        task(i) = i * 1000
-    end do
-    print*, 'parallel 10 tasks, each task has 1 GPU kernel'
-    
-    !$omp parallel do private(i, m, data) schedule(dynamic)
-    do j=1, n
-        m = task(j)
-        allocate(data(m))
-
-        !$acc parallel loop copy(data) async(j)
-        do i=1, m
-            data(i) = j
+    integer, parameter :: kSize = 1024, kTasks = 8
+    integer :: i, task
+    integer, allocatable :: values(:, :)
+    call acc_init(acc_device_nvidia)
+    allocate (values(kSize, kTasks))
+    !$acc enter data create(values)
+    !$omp parallel do num_threads(4) private(i) schedule(dynamic)
+    do task = 1, kTasks
+        call acc_set_device_num(0, acc_device_nvidia)
+        !$acc parallel loop present(values) async(task)
+        do i = 1, kSize
+            values(i, task) = task + i
         end do
-        !$acc wait(j)
-
-        deallocate(data)
+        !$acc wait(task)
     end do
     !$omp end parallel do
-
-    deallocate(task)
-    
-end program main
+    !$acc exit data copyout(values)
+    do task = 1, kTasks
+        do i = 1, kSize
+            if (values(i, task) /= task + i) error stop 'Incorrect hybrid result'
+        end do
+    end do
+    deallocate (values)
+    print '(a)', 'PASSED'
+end program

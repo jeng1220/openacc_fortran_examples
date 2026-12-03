@@ -1,49 +1,46 @@
-# Simple OpenACC Fortran Examples #
-Author: Jeng Bai-Cheng(rjeng@nvidia.com)
+# OpenACC Fortran Examples
+
+Author: Jeng Bai-Cheng
 
 An example code is worth a thousand words. This repository intends to host fundamental, but useful examples. Each example is just a few dozen lines of code. Most of them come from my past experience in HPC projects, but readers do not need to have the HPC background to understand the examples.
 
-## Eexamples ##
-### Basic ###
-* [acc_async](/acc_async) - faster way to enqueue GPU routines(kernels)
-* [access_efficiency](/access_efficiency) - faster way to access a GPU arrary
-* [alternative_nested_parallelism](/alternative_nested_parallelism) - alternative to nested parallelism on the GPU\
-* [array_of_pointers](/array_of_pointers) - array of pointers usage
-* [array_setting](/array_setting) - faster way to initialize a GPU array
-* [atomic_op](/atomic_op) - use atomic operation to maximize parallelism
-* [auto_depend](/auto_depend) - automatic dependency solution
-* [cuda_c_binding](/cuda_c_binding) - call CUDA C from Fortran
-* [cuda_graph](/cuda_graph) - faster way to launch GPU kernels
-* [device_routine](/device_routine) - usage of GPU routine. Call other routines in the GPU kernel
-* [device_variable](/device_variable) - usage of GPU variable. Access a global variable from other modules in the GPU kernel
-* [do_concurrent](/do_concurrent) - DO CONCURRENT construct (Fortran 2008)
-* [hybrid_omp_acc](/hybrid_omp_acc) - usage of OpenMP and OpenACC
+## Requirements
 
-### MPI ###
-* [cuda_mpi_sendrecv](/cuda_mpi_sendrecv) - CUDA-Aware MPI, faster way to use MPI on GPU
-* [cuda_unified_memory_mpi_bcast](/cuda_unified_memory_mpi_bcast) - usage of CUDA Unified Memory and MPI, more convenient way to use MPI on GPU
-* [nccl_alltoall](/nccl_alltoall) - faster Alltoall on GPU
-* [nccl_alltoallv](/nccl_alltoallv) - faster Alltoallv on GPU
+- NVIDIA HPC SDK, with its compilers available in PATH.
+- CMake 3.24 or newer.
 
-### Profiling ###
-* [auto_nvtx](/auto_nvtx) - use compiler to insert CPU profiling routines automatically
-* [profiling_range](/profiling_range) - demonstration of focused profiling via profiling tool
+MPI and NCCL examples use the corresponding components supplied with the SDK. See each example's README for its usage.
 
-## Requirement ##
-* NVIDIA HPC SDK 21.3
+To add the SDK compiler, CUDA, and MPI tools to PATH, run the following from the repository root. Replace the placeholder with your SDK version directory:
 
-To install HPC SDK via Docker, visit NVIDIA GPU Cloud: https://ngc.nvidia.com/catalog/containers/nvidia:nvhpc/tags
-
-Or download HPC SDK from official website: https://developer.nvidia.com/hpc-sdk
-
-## Bulid ##
 ```sh
-$ cd <folder>
-$ make
+export NVHPC_ROOT="/path/to/nvhpc/Linux_x86_64/<version>"
+source tools/env.sh
 ```
 
-## Run ##
+Use `source` so the settings apply to the current shell. If `nvfortran` is already in PATH, the script can infer `NVHPC_ROOT` and the export can be omitted. Skip this step if your SDK environment is already configured.
+
+## Build
+
 ```sh
-$ cd <folder>
-$ ./<executable>
+cmake --preset nvhpc
+cmake --build --preset nvhpc
 ```
+
+Executables and other build outputs stay in `build/`. To build one example, add `--target acc_async` to the build command.
+
+## Use
+
+```sh
+./build/bin/acc_async 262144 30
+ctest --preset nvhpc
+```
+
+The 19 examples fall into two groups:
+
+- **Performance comparisons (8):** [acc_async](acc_async/README.md), [access_efficiency](access_efficiency/README.md), [array_setting](array_setting/README.md), [cuda_graph](cuda_graph/README.md), [cuda_mpi_sendrecv](cuda_mpi_sendrecv/README.md), [do_concurrent](do_concurrent/README.md), [nccl_alltoall](nccl_alltoall/README.md), [nccl_alltoallv](nccl_alltoallv/README.md).
+- **Functionality and tool demonstrations (11):** [alternative_nested_parallelism](alternative_nested_parallelism/README.md), [array_of_pointers](array_of_pointers/README.md), [atomic_op](atomic_op/README.md), [auto_depend](auto_depend/README.md), [auto_nvtx](auto_nvtx/README.md), [cuda_c_binding](cuda_c_binding/README.md), [cuda_unified_memory_mpi_bcast](cuda_unified_memory_mpi_bcast/README.md), [device_routine](device_routine/README.md), [device_variable](device_variable/README.md), [hybrid_omp_acc](hybrid_omp_acc/README.md), [profiling_range](profiling_range/README.md).
+
+Performance examples separate implementations into `slow` and `fast` subroutines; the names do not guarantee a speedup. `do_concurrent` also includes an OpenACC subroutine. Output identifies each implementation and its elapsed time. Demonstrations validate results without speed comparisons. See each linked README for commands and any profiling flags.
+
+MPI GPU assignment respects each rank's `CUDA_VISIBLE_DEVICES` and checks GPU UUIDs. Pure MPI permits multiple ranks on one GPU; NCCL requires distinct GPUs per local rank by default. Single-rank or shared-GPU communication runs check correctness only and omit performance results. CTest uses small workloads and one MPI rank by default; see the MPI/NCCL READMEs for multi-rank usage and the explicit NCCL sharing option.

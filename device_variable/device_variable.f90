@@ -1,46 +1,34 @@
-module bar
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
+module device_state
     implicit none
-    public
-    integer, allocatable :: global_var
-    !$acc declare present(global_var)
+    integer :: increment_value = 123
+    !$acc declare copyin(increment_value)
 contains
+    integer function increment(value) result(updated)
+        !$acc routine seq
+        integer, intent(in) :: value
+        updated = value + increment_value
+    end function
 end module
 
-subroutine foo(sub_data, n)
-    !$acc routine vector
-    use bar
-    implicit none
-
-    integer i, n
-    integer sub_data(n)
-    print*, 'GPU thread reads a variable from module \"bar\"'
-    !$acc loop
-    do i = 1, n
-        sub_data(i) = sub_data(i) + 1 + global_var
-    end do
-end subroutine
-
 program main
-    !$acc routine(foo) vector
-    use bar
+    use device_state, only: increment_value, increment
+    use openacc, only: acc_init, acc_device_nvidia
     implicit none
-
-    integer y, w, h
-    integer, allocatable :: all_data(:, :)
-
-    w = 6
-    h = 3
-    allocate(all_data(w, h))
-    all_data = 0
-
-    global_var = 123
-
-    !$acc parallel loop gang
-    do y = 1, h
-        all_data(:, y) = y
-        call foo(all_data(:, y), w)
+    integer, parameter :: kSize = 128
+    integer :: i, values(kSize)
+    call acc_init(acc_device_nvidia)
+    increment_value = 7
+    !$acc update device(increment_value)
+    do i = 1, kSize
+        values(i) = i
     end do
-
-    print*, all_data
-    deallocate(all_data)
-end program main
+    !$acc parallel loop copy(values)
+    do i = 1, kSize
+        values(i) = increment(values(i))
+    end do
+    do i = 1, kSize
+        if (values(i) /= i + 7) error stop 'Incorrect device module variable'
+    end do
+    print '(a)', 'PASSED'
+end program

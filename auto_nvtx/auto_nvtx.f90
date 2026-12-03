@@ -1,33 +1,21 @@
-subroutine other(n)
-    implicit none
-    integer :: n
-    ! do nothing here
-    n = n + 1
-end subroutine other
-
-subroutine bar(n)
-    implicit none
-    integer :: i, n
-
-    n = 1000
-    do i = 1, n
-        call other(n)
-    end do
-end subroutine bar
-
-subroutine foo(n)
-    implicit none
-    integer :: i, n
-
-    call bar(n)
-end subroutine foo
-
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
     implicit none
-    integer :: i, n
+    integer, parameter :: kIterations = 1000
+    integer :: value, iteration
 
-    n = 3
-    do i = 1, n
-        call foo(n)
-    end do    
-end program main
+    value = 0
+    do iteration = 1, kIterations
+        call update_value(value)
+        call excluded_work(value)
+    end do
+    if (value /= 11*kIterations) error stop 'Incorrect instrumented result'
+    print '(a)', 'Use -Minstrument-exclude-func-list=excluded_work to omit its NVTX range.'
+    print '(a)', 'PASSED'
+end program
+
+subroutine excluded_work(value)
+    implicit none
+    integer, intent(inout) :: value
+    value = value + 10
+end subroutine

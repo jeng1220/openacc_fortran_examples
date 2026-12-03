@@ -1,39 +1,24 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
-implicit none
-    type intptr
-        integer, pointer :: ptr(:)
-    end type intptr
-
-    type(intptr), allocatable :: array_of_pointers(:)
-    integer, target, allocatable :: array1(:)
-    integer, target, allocatable :: array2(:)
-    integer, target, allocatable :: array3(:)
-    integer :: i, n1, n2, n3
-
-    n1 = 5
-    n2 = 3
-    n3 = 6
-
-    allocate(array1(n1))
-    array1(:) = n1
-    allocate(array2(n2))
-    array2(:) = n2
-    allocate(array3(n3))
-    array3(:) = n3
-
-    allocate(array_of_pointers(3))
-    array_of_pointers(1)%ptr => array1
-    array_of_pointers(2)%ptr => array2
-    array_of_pointers(3)%ptr => array3
-
-    print*, 'array of pointers:'
-    do i = 1, 3
-        print*, array_of_pointers(i)%ptr
+    implicit none
+    type :: IntPointer
+        integer, pointer :: values(:) => null()
+    end type
+    type(IntPointer) :: rows(3)
+    integer, target :: first(5), second(3), third(6)
+    integer :: row
+    first = 1
+    second = 2
+    third = 3
+    rows(1)%values => first
+    rows(2)%values => second
+    rows(3)%values => third
+    do row = 1, 3
+        rows(row)%values = rows(row)%values + row
     end do
-
-    deallocate(array_of_pointers)
-    deallocate(array1)
-    deallocate(array2)
-    deallocate(array3)
-
-end program  main
+    if (any(first /= 2) .or. any(second /= 4) .or. any(third /= 6)) error stop 'Incorrect pointer association'
+    do row = 1, 3
+        nullify (rows(row)%values)
+    end do
+    print '(a)', 'PASSED'
+end program

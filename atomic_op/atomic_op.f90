@@ -1,33 +1,20 @@
+! Copyright (c) 2026 Jeng Bai-Cheng. Modified for NVHPC examples.
 program main
+    use openacc, only: acc_init, acc_device_nvidia
     implicit none
-    integer :: i, j, m, n, max_n
-    integer, allocatable :: task(:)
-    integer, allocatable :: histogram(:)
-    double precision rand
-
-    n = 100
-    m = 6
-    allocate(task(n))
-    do i = 1, n
-        task(i) = (rand(0) * m)
+    integer, parameter :: kTasks = 4096, kBins = 16
+    integer :: i, bin, tasks(kTasks), histogram(kBins)
+    call acc_init(acc_device_nvidia)
+    do i = 1, kTasks
+        tasks(i) = 1 + mod(i - 1, kBins)
     end do
-
-    allocate(histogram(m))
     histogram = 0
-
-    !$acc parallel loop copyin(task) copy(histogram) private(j)
-    do i = 1, n
-        j = task(i)
-        j = j + 1
+    !$acc parallel loop copyin(tasks) copy(histogram) private(bin)
+    do i = 1, kTasks
+        bin = tasks(i)
         !$acc atomic update
-        histogram(j) = histogram(j) + 1
-        !$acc end atomic
+        histogram(bin) = histogram(bin) + 1
     end do
-
-    print*, 'task:\n', task
-    print*, 'histogram:\n'
-    do i = 1, m
-        print*, (i - 1), ':', histogram(i)
-    end do
-    deallocate(task, histogram)
-end program main
+    if (any(histogram /= kTasks/kBins)) error stop 'Incorrect atomic updates'
+    print '(a)', 'PASSED'
+end program

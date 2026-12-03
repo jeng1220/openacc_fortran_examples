@@ -1,7 +1,2 @@
-*.obj
-*.dwf
-*.exe
-*.pdb
-*.o
-*.mod
-build
+/build/
+.venv/
